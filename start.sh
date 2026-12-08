@@ -51,7 +51,11 @@ for name in plugins secrets state lobby survival proxy parkour pvp duels backups
  fi
 done
 fi
-python3 "$SOURCE_ROOT/infra/prepare.py" --assets "$DATA_ROOT/assets" --map "$SOURCE_ROOT/pillars-map.zip" --lobby-map "$SOURCE_ROOT/lobby-map.zip"
+if ! output=$(python3 "$SOURCE_ROOT/infra/prepare.py" --assets "$DATA_ROOT/assets" --map "$SOURCE_ROOT/pillars-map.zip" --lobby-map "$SOURCE_ROOT/lobby-map.zip" 2>&1); then
+ printf '%s\n' "$output" >&2
+ exit 1
+fi
+
 ENV_FILE="$DATA_ROOT/settings.env"
 if [[ ! -f $ENV_FILE ]]; then
  if [[ $PROFILE == --local ]]; then cp "$SOURCE_ROOT/infra/local.env" "$ENV_FILE"; else
@@ -96,14 +100,29 @@ if all(line in s.splitlines() for line in ['SURVIVAL_HEAP=1536M','SURVIVAL_LIMIT
  print('Обновлены прежние локальные лимиты памяти для модовой сборки.')
 PYENV
 "${DOCKER[@]}" compose --env-file "$ENV_FILE" --profile build config -q
-"${DOCKER[@]}" compose --env-file "$ENV_FILE" --profile build build
+BUILD_STAMP="$DATA_ROOT/.network-build-revision"
+if [[ ${BUILD_IMAGES:-false} == true ]] || [[ ! -f $BUILD_STAMP || $(<"$BUILD_STAMP") != "$NETWORK_REVISION" ]] || ! "${DOCKER[@]}" image inspect \
+ minecraft-plugins:local minecraft-fabric-mod:local minecraft-controller:local minecraft-lobby:local \
+ minecraft-survival:local minecraft-parkour:local minecraft-pvp:local minecraft-proxy:local minecraft-pillars:local >/dev/null 2>&1; then
+ if ! output=$("${DOCKER[@]}" compose --env-file "$ENV_FILE" --profile build build --quiet 2>&1); then
+  printf '%s\n' "$output" >&2
+  exit 1
+ fi
+ temp_stamp="$BUILD_STAMP.partial"
+ printf '%s\n' "$NETWORK_REVISION" >"$temp_stamp"
+ mv "$temp_stamp" "$BUILD_STAMP"
+fi
+
 # Release legacy host UDP bindings before the proxy takes over 24454.
 for legacy in survival:24454 pvp:24455; do
  name=${legacy%:*};port=${legacy#*:}
  if [[ -n $("${DOCKER[@]}" port "mcservers-$name" "$port/udp" 2>/dev/null || true) ]]; then
-  "${DOCKER[@]}" stop --time 300 "mcservers-$name"
+  "${DOCKER[@]}" stop --time 300 "mcservers-$name" >/dev/null
  fi
 done
-"${DOCKER[@]}" compose --env-file "$ENV_FILE" up -d
+if ! output=$("${DOCKER[@]}" compose --env-file "$ENV_FILE" up -d --no-build 2>&1); then
+ printf '%s\n' "$output" >&2
+ exit 1
+fi
 printf '\nKiwyClub запущен. Данные: %s\nMinecraft: localhost:25565 (локально) или IP вашей машины:25565\n' "$DATA_ROOT"
 echo 'Первый запуск миров занимает несколько минут. Настройки: ServerData/settings.env'
