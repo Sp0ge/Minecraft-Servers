@@ -23,7 +23,7 @@ python3 - "$ROOT/network-sources.tar.gz" "$SOURCE_ROOT" <<'PY'
 import sys,tarfile,hashlib
 from pathlib import Path
 archive=Path(sys.argv[1]);target=Path(sys.argv[2])
-expected='2388f5c7ca4bd7bbb287469c090981ec26a89daae6003c3c87024233b2928d0a'
+expected='9e2305c7919101ce4dcab0a92fb4133acb488c5a13e9684da0a0875ef5e64e17'
 if hashlib.sha256(archive.read_bytes()).hexdigest()!=expected:raise SystemExit('Повреждён архив исходников KiwyClub')
 with tarfile.open(archive) as t:
  for member in t.getmembers():
