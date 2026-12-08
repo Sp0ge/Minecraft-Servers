@@ -23,7 +23,7 @@ python3 - "$ROOT/network-sources.tar.gz" "$SOURCE_ROOT" <<'PY'
 import sys,tarfile,hashlib
 from pathlib import Path
 archive=Path(sys.argv[1]);target=Path(sys.argv[2])
-expected='2a4d5b8089eaa1a5396faaf8500eabbc2be5c6a06c034cb9d66896d82bf32a32'
+expected='7b2379cc3c957541ea48cad27a297fc1628ac5fb59b90bbf91bce11c6457845c'
 if hashlib.sha256(archive.read_bytes()).hexdigest()!=expected:raise SystemExit('Повреждён архив исходников KiwyClub')
 with tarfile.open(archive) as t:
  for member in t.getmembers():
@@ -97,8 +97,6 @@ if all(line in s.splitlines() for line in ['SURVIVAL_HEAP=1536M','SURVIVAL_LIMIT
 PYENV
 "${DOCKER[@]}" compose --env-file "$ENV_FILE" --profile build config -q
 "${DOCKER[@]}" compose --env-file "$ENV_FILE" --profile build build
-"${DOCKER[@]}" compose --env-file "$ENV_FILE" run --rm --no-deps client-checker
-python3 "$SOURCE_ROOT/infra/modpack/install.py" --assets "$DATA_ROOT/assets" --client-output "$DATA_ROOT/KiwyClub-Survival-26.3.mrpack" --checker "$DATA_ROOT/plugins/kiwy-client-checker.jar"
 # Release legacy host UDP bindings before the proxy takes over 24454.
 for legacy in survival:24454 pvp:24455; do
  name=${legacy%:*};port=${legacy#*:}

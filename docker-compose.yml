@@ -21,12 +21,6 @@ services:
       context: ${SOURCE_ROOT:-./ServerData/source}/infra/fabric
     volumes: ["${DATA_ROOT:-./ServerData}/plugins:/shared"]
     logging: *logging
-  client-checker:
-    image: minecraft-client-checker:local
-    build:
-      context: ${SOURCE_ROOT:-./ServerData/source}/infra/client-checker
-    volumes: ["${DATA_ROOT:-./ServerData}/plugins:/shared"]
-    logging: *logging
   controller:
     cgroup_parent: ${MC_CGROUP_PARENT:-}
     image: minecraft-controller:local
@@ -48,7 +42,6 @@ services:
       MC_CGROUP_PARENT: ${MC_CGROUP_PARENT:-}
       BACKUP_KEEP: "2"
       SURVIVAL_DATA_SUBDIR: survival-fabric-26.3
-      CHUNK_PREGEN_ENABLED: ${CHUNK_PREGEN_ENABLED:-true}
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ${DATA_ROOT:-./ServerData}/secrets:/secrets
@@ -109,7 +102,7 @@ services:
       NETWORK_REVISION: ${NETWORK_REVISION:-initial}
       ROLE: survival
       VERSION: "26.3"
-      CHUNK_PREGEN_ENABLED: ${CHUNK_PREGEN_ENABLED:-true}
+      CHUNK_PREGEN_ENABLED: "false"
       MEMORY: ${SURVIVAL_HEAP:-6G}
       JAVA_PROCESSORS: "3"
       MAX_PLAYERS: ${SURVIVAL_MAX_PLAYERS:-64}
