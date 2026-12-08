@@ -37,7 +37,7 @@ if ! command -v docker >/dev/null; then
 fi
 DOCKER=(docker)
 if ! docker info >/dev/null 2>&1; then
- if [[ $(uname -s) == Linux ]] && sudo docker info >/dev/null 2>&1; then DOCKER=(sudo docker); else echo 'Docker не запущен или недоступен.' >&2; exit 1; fi
+ if [[ $(uname -s) == Linux ]] && sudo docker info >/dev/null 2>&1; then DOCKER=(sudo env DATA_ROOT="$DATA_ROOT" SOURCE_ROOT="$SOURCE_ROOT" NETWORK_REVISION="$NETWORK_REVISION" docker); else echo 'Docker не запущен или недоступен.' >&2; exit 1; fi
 fi
 "${DOCKER[@]}" compose version >/dev/null
 for name in assets arenas plugins secrets state lobby survival proxy parkour pvp duels backups survival-fabric-1.20.1 pvp-fabric-1.20.1 duels-fabric; do mkdir -p "$DATA_ROOT/$name"; done
