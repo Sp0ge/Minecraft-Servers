@@ -232,7 +232,6 @@ public class NetworkProxy {
       try{event.setResult(ServerPreConnectEvent.ServerResult.allowed(voiceReady(name)));}
       catch(Exception e){event.setResult(ServerPreConnectEvent.ServerResult.denied());message(p,"Лобби и голосовой чат готовятся. Подключитесь снова через несколько секунд.");log.warn("Lobby voice route unavailable: {}",e.toString());}
     });
-    if(Set.of("survival","pvp").contains(name)&&(p.getProtocolVersion().getProtocol()!=777||modpack==null||!modpack.verified(p))){event.setResult(ServerPreConnectEvent.ServerResult.denied());ModpackGate.download(p,"Для Survival и PvP нужна проверенная сборка KiwyClub Fabric 26.3.");return null;}
     return EventTask.async(()->{
       if(!auth(p)||drained.contains(name)){event.setResult(ServerPreConnectEvent.ServerResult.denied());message(p,"Вход закрыт: нужна авторизация или сервер на обслуживании.");return;}
       if(name.equals("pvp"))try{if(!call("pvp:8081","/duel/allowed?uuid="+p.getUniqueId()).get("allowed").getAsBoolean())event.setResult(ServerPreConnectEvent.ServerResult.denied());}catch(Exception e){event.setResult(ServerPreConnectEvent.ServerResult.denied());}
