@@ -112,4 +112,16 @@ class ControllerTests(unittest.TestCase):
   container.wait.assert_called_once_with(timeout=300);container.start.assert_called_once()
   self.assertEqual(container.update.call_args_list[-1].kwargs,{'restart_policy':policy})
   self.assertNotIn('error',self.c.maintenance_state)
+ def test_online_count_tracks_warm_arenas_only(self):
+  self.assertEqual(self.c.online_count(),0)
+  self.c.ARENAS['pillars_1']['state']='WAITING'
+  self.c.ARENAS['pillars_2']['state']='IN_GAME'
+  self.c.ARENAS['pillars_3']['state']='STOPPED'
+  self.c.ARENAS['pillars_4']['state']='FAILED'
+  self.assertEqual(self.c.online_count(),2)
+ def test_keep_ready_defaults_to_two_and_caps_at_max(self):
+  self.assertEqual(self.c.KEEP_READY,2)
+  with patch.dict(os.environ,{'KEEP_READY_ARENAS':'99','MAX_ARENAS':'5'}):
+   spec=importlib.util.spec_from_file_location('controller_kr',ROOT/'controller.py');m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
+  self.assertEqual(m.KEEP_READY,5)
 if __name__=='__main__':unittest.main()

@@ -14,6 +14,7 @@ for name in ('api-token','forwarding.secret'):
 TOKEN=(SECRETS/'api-token').read_text().strip()
 CLIENT=docker.from_env(timeout=10); LOCK=threading.RLock(); VOICE_LOCK=threading.Lock(); WORKER=ThreadPoolExecutor(max_workers=1); MAINTENANCE_WORKER=ThreadPoolExecutor(max_workers=1)
 NETWORK='mcservers_internal'; PREFIX='mcservers-'; MAX=int(os.getenv('MAX_ARENAS','5'))
+KEEP_READY=min(MAX,max(0,int(os.getenv('KEEP_READY_ARENAS','2'))))
 ARENAS={f'pillars_{i}':{'state':'STOPPED','generation':None,'players':[], 'reservations':{},'visited':False} for i in range(1,MAX+1)}
 LEGACY_SPARE='pillars_ready'
 PUBLIC_ARENAS=tuple(ARENAS)
@@ -95,6 +96,11 @@ def occupied_slots():
  actual={c.name.removeprefix(PREFIX) for c in CLIENT.containers.list(all=True,filters={'label':'mcservers.arena'}) if c.name.startswith(PREFIX)}
  planned={name for name,a in ARENAS.items() if a['state'] not in ('STOPPED','FAILED')}
  return len((actual|planned)&set(ARENAS))
+
+def online_count():
+ # Arenas currently kept warm: anything that is not fully stopped or failed.
+ with LOCK:
+  return sum(1 for a in ARENAS.values() if a['state'] not in ('STOPPED','FAILED'))
 
 def remove_empty(name,arena=None):
  a=arena if arena is not None else ARENAS[name];existing=CLIENT.containers.get(PREFIX+name)
@@ -255,8 +261,8 @@ def recover():
     try:c.start()
     except Exception as e:
      ARENAS[n].update(state='FAILED',failed_at=time.time(),error=str(e));logging.exception('Could not start existing arena %s',n)
- for n in PUBLIC_ARENAS:
-  if ARENAS[n]['state']=='STOPPED':ARENAS[n]['state']='QUEUED';WORKER.submit(spawn,n)
+  for n in PUBLIC_ARENAS:
+   if ARENAS[n]['state']=='STOPPED' and online_count()<KEEP_READY:ARENAS[n]['state']='QUEUED';WORKER.submit(spawn,n)
 
 class Handler(BaseHTTPRequestHandler):
  def do_GET(self):
@@ -395,7 +401,7 @@ def loop():
   with LOCK:
    for name in PUBLIC_ARENAS:
     arena=ARENAS[name]
-    if arena['state']=='STOPPED' and occupied_slots()<MAX and resources():
+    if arena['state']=='STOPPED' and online_count()<KEEP_READY and resources():
      arena['state']='QUEUED';WORKER.submit(spawn,name)
     elif arena['state']=='FAILED' and time.time()-arena.get('failed_at',0)>30:
      arena['state']='QUEUED';WORKER.submit(retry_arena,name)
