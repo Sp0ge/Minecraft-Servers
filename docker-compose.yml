@@ -32,6 +32,7 @@ services:
       NETWORK_REVISION: ${NETWORK_REVISION:-initial}
       DATA_HOST_DIR: ${DATA_ROOT:?Run start.sh to resolve the data directory}
       MAX_ARENAS: "5"
+      KEEP_READY_ARENAS: ${KEEP_READY_ARENAS:-2}
       VOICE_PORT_MIN: ${VOICE_PORT_MIN:-24460}
       VOICE_PORT_MAX: ${VOICE_PORT_MAX:-24559}
       ARENA_HEAP: ${ARENA_HEAP:-1536M}
