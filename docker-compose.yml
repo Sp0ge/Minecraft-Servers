@@ -11,24 +11,24 @@ services:
     cgroup_parent: ${MC_CGROUP_PARENT:-}
     image: minecraft-plugins:local
     build:
-      context: ${SOURCE_ROOT:-./ServerData/source}/infra
+      context: ${SOURCE_ROOT:-$DATA_ROOT/source}/infra
       dockerfile: Dockerfile.plugins
-    volumes: ["${DATA_ROOT:-./ServerData}/plugins:/shared"]
+    volumes: ["${DATA_ROOT:?DATA_ROOT must be set to an absolute path}/plugins:/shared"]
     logging: *logging
   fabric-mod:
     image: minecraft-fabric-mod:local
     build:
-      context: ${SOURCE_ROOT:-./ServerData/source}/infra/fabric
-    volumes: ["${DATA_ROOT:-./ServerData}/plugins:/shared"]
+      context: ${SOURCE_ROOT:-$DATA_ROOT/source}/infra/fabric
+    volumes: ["${DATA_ROOT:?DATA_ROOT must be set to an absolute path}/plugins:/shared"]
     logging: *logging
   controller:
     cgroup_parent: ${MC_CGROUP_PARENT:-}
     image: minecraft-controller:local
-    build: ${SOURCE_ROOT:-./ServerData/source}/infra
+    build: ${SOURCE_ROOT:-$DATA_ROOT/source}/infra
     container_name: mcservers-controller
     stop_grace_period: 900s
     environment:
-      ASSETS_HOST_DIR: ${DATA_ROOT:-./ServerData}/assets
+      ASSETS_HOST_DIR: ${DATA_ROOT:?DATA_ROOT must be set to an absolute path}/assets
       NETWORK_REVISION: ${NETWORK_REVISION:-initial}
       DATA_HOST_DIR: ${DATA_ROOT:?Run start.sh to resolve the data directory}
       MAX_ARENAS: "5"
@@ -44,10 +44,10 @@ services:
       SURVIVAL_DATA_SUBDIR: survival-fabric-26.3
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
-      - ${DATA_ROOT:-./ServerData}/secrets:/secrets
-      - ${DATA_ROOT:-./ServerData}/state:/state
-      - ${DATA_ROOT:-./ServerData}/arenas:/arena-data
-      - ${DATA_ROOT:-./ServerData}/assets:/assets:ro
+      - ${DATA_ROOT:?DATA_ROOT must be set to an absolute path}/secrets:/secrets
+      - ${DATA_ROOT:?DATA_ROOT must be set to an absolute path}/state:/state
+      - ${DATA_ROOT:?DATA_ROOT must be set to an absolute path}/arenas:/arena-data
+      - ${DATA_ROOT:?DATA_ROOT must be set to an absolute path}/assets:/assets:ro
     depends_on:
       plugins: {condition: service_completed_successfully}
     mem_limit: 1g
@@ -64,7 +64,7 @@ services:
   lobby:
     cgroup_parent: ${MC_CGROUP_PARENT:-}
     image: minecraft-lobby:local
-    build: ${SOURCE_ROOT:-./ServerData/source}/lobby
+    build: ${SOURCE_ROOT:-$DATA_ROOT/source}/lobby
     container_name: mcservers-lobby
     environment:
       NETWORK_REVISION: ${NETWORK_REVISION:-initial}
@@ -73,10 +73,10 @@ services:
       MEMORY: ${LOBBY_HEAP:-768M}
       MAX_PLAYERS: "64"
     volumes:
-      - ${DATA_ROOT:-./ServerData}/lobby:/data
-      - ${DATA_ROOT:-./ServerData}/plugins:/shared:ro
-      - ${DATA_ROOT:-./ServerData}/secrets:/secrets:ro
-      - ${DATA_ROOT:-./ServerData}/assets:/assets:ro
+      - ${DATA_ROOT:?DATA_ROOT must be set to an absolute path}/lobby:/data
+      - ${DATA_ROOT:?DATA_ROOT must be set to an absolute path}/plugins:/shared:ro
+      - ${DATA_ROOT:?DATA_ROOT must be set to an absolute path}/secrets:/secrets:ro
+      - ${DATA_ROOT:?DATA_ROOT must be set to an absolute path}/assets:/assets:ro
     depends_on:
       plugins: {condition: service_completed_successfully}
       controller: {condition: service_healthy}
@@ -96,7 +96,7 @@ services:
   survival:
     cgroup_parent: ${MC_CGROUP_PARENT:-}
     image: minecraft-survival:local
-    build: ${SOURCE_ROOT:-./ServerData/source}/survival
+    build: ${SOURCE_ROOT:-$DATA_ROOT/source}/survival
     container_name: mcservers-survival
     environment:
       NETWORK_REVISION: ${NETWORK_REVISION:-initial}
@@ -107,11 +107,11 @@ services:
       JAVA_PROCESSORS: "3"
       MAX_PLAYERS: ${SURVIVAL_MAX_PLAYERS:-64}
     volumes:
-      - ${DATA_ROOT:-./ServerData}/survival-fabric-26.3:/data
-      - ${DATA_ROOT:-./ServerData}/duels-fabric-26.3:/duels
-      - ${DATA_ROOT:-./ServerData}/plugins:/shared:ro
-      - ${DATA_ROOT:-./ServerData}/secrets:/secrets:ro
-      - ${DATA_ROOT:-./ServerData}/assets:/assets:ro
+      - ${DATA_ROOT:?DATA_ROOT must be set to an absolute path}/survival-fabric-26.3:/data
+      - ${DATA_ROOT:?DATA_ROOT must be set to an absolute path}/duels-fabric-26.3:/duels
+      - ${DATA_ROOT:?DATA_ROOT must be set to an absolute path}/plugins:/shared:ro
+      - ${DATA_ROOT:?DATA_ROOT must be set to an absolute path}/secrets:/secrets:ro
+      - ${DATA_ROOT:?DATA_ROOT must be set to an absolute path}/assets:/assets:ro
     depends_on:
       plugins: {condition: service_completed_successfully}
       fabric-mod: {condition: service_completed_successfully}
@@ -126,7 +126,7 @@ services:
   parkour:
     cgroup_parent: ${MC_CGROUP_PARENT:-}
     image: minecraft-parkour:local
-    build: ${SOURCE_ROOT:-./ServerData/source}/parkour
+    build: ${SOURCE_ROOT:-$DATA_ROOT/source}/parkour
     container_name: mcservers-parkour
     environment:
       NETWORK_REVISION: ${NETWORK_REVISION:-initial}
@@ -135,10 +135,10 @@ services:
       MEMORY: ${PARKOUR_HEAP:-1G}
       MAX_PLAYERS: "64"
     volumes:
-      - ${DATA_ROOT:-./ServerData}/parkour:/data
-      - ${DATA_ROOT:-./ServerData}/plugins:/shared:ro
-      - ${DATA_ROOT:-./ServerData}/secrets:/secrets:ro
-      - ${DATA_ROOT:-./ServerData}/assets:/assets:ro
+      - ${DATA_ROOT:?DATA_ROOT must be set to an absolute path}/parkour:/data
+      - ${DATA_ROOT:?DATA_ROOT must be set to an absolute path}/plugins:/shared:ro
+      - ${DATA_ROOT:?DATA_ROOT must be set to an absolute path}/secrets:/secrets:ro
+      - ${DATA_ROOT:?DATA_ROOT must be set to an absolute path}/assets:/assets:ro
     depends_on:
       plugins: {condition: service_completed_successfully}
       controller: {condition: service_healthy}
@@ -152,7 +152,7 @@ services:
   pvp:
     cgroup_parent: ${MC_CGROUP_PARENT:-}
     image: minecraft-pvp:local
-    build: ${SOURCE_ROOT:-./ServerData/source}/pvp
+    build: ${SOURCE_ROOT:-$DATA_ROOT/source}/pvp
     container_name: mcservers-pvp
     environment:
       NETWORK_REVISION: ${NETWORK_REVISION:-initial}
@@ -162,11 +162,11 @@ services:
       JAVA_PROCESSORS: "2"
       MAX_PLAYERS: "64"
     volumes:
-      - ${DATA_ROOT:-./ServerData}/pvp-fabric-26.3:/data
-      - ${DATA_ROOT:-./ServerData}/duels-fabric-26.3:/duels
-      - ${DATA_ROOT:-./ServerData}/plugins:/shared:ro
-      - ${DATA_ROOT:-./ServerData}/secrets:/secrets:ro
-      - ${DATA_ROOT:-./ServerData}/assets:/assets:ro
+      - ${DATA_ROOT:?DATA_ROOT must be set to an absolute path}/pvp-fabric-26.3:/data
+      - ${DATA_ROOT:?DATA_ROOT must be set to an absolute path}/duels-fabric-26.3:/duels
+      - ${DATA_ROOT:?DATA_ROOT must be set to an absolute path}/plugins:/shared:ro
+      - ${DATA_ROOT:?DATA_ROOT must be set to an absolute path}/secrets:/secrets:ro
+      - ${DATA_ROOT:?DATA_ROOT must be set to an absolute path}/assets:/assets:ro
     depends_on:
       plugins: {condition: service_completed_successfully}
       fabric-mod: {condition: service_completed_successfully}
@@ -181,14 +181,14 @@ services:
   proxy:
     cgroup_parent: ${MC_CGROUP_PARENT:-}
     image: minecraft-proxy:local
-    build: ${SOURCE_ROOT:-./ServerData/source}/proxy
+    build: ${SOURCE_ROOT:-$DATA_ROOT/source}/proxy
     container_name: mcservers-proxy
     environment: {NETWORK_REVISION: "${NETWORK_REVISION:-initial}", PROXY_MEMORY: "512M", VOICE_PUBLIC_HOST: "${VOICE_PUBLIC_HOST:-}", VOICE_PUBLIC_PORT: "${VOICE_PUBLIC_PORT:-24454}"}
     volumes:
-      - ${DATA_ROOT:-./ServerData}/proxy:/data
-      - ${DATA_ROOT:-./ServerData}/duels-fabric-26.3:/duels:ro
-      - ${DATA_ROOT:-./ServerData}/secrets:/secrets:ro
-      - ${DATA_ROOT:-./ServerData}/assets:/assets:ro
+      - ${DATA_ROOT:?DATA_ROOT must be set to an absolute path}/proxy:/data
+      - ${DATA_ROOT:?DATA_ROOT must be set to an absolute path}/duels-fabric-26.3:/duels:ro
+      - ${DATA_ROOT:?DATA_ROOT must be set to an absolute path}/secrets:/secrets:ro
+      - ${DATA_ROOT:?DATA_ROOT must be set to an absolute path}/assets:/assets:ro
     depends_on:
       controller: {condition: service_healthy}
       lobby: {condition: service_healthy}
@@ -204,7 +204,7 @@ services:
     logging: *logging
   pillars-image:
     image: minecraft-pillars:local
-    build: ${SOURCE_ROOT:-./ServerData/source}/pillars
+    build: ${SOURCE_ROOT:-$DATA_ROOT/source}/pillars
     profiles: [build]
     entrypoint: ["python3", "-c", "print('Arena image; instances are started by controller')"]
 networks:
