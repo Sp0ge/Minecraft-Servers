@@ -1,91 +1,42 @@
-import os, pathlib, shutil, zipfile, json, secrets, datetime, re
+"""Pinned Fabric 26.3 runtime. Generates a new world on first launch."""
+import os,pathlib,json,hashlib,shutil,sys
 root=pathlib.Path('/data');root.mkdir(exist_ok=True);os.chdir(root)
-if (root/'.wipe-in-progress').exists():raise RuntimeError('Interrupted wipe; restore or finish manually before startup')
-role=os.getenv('ROLE','survival');version=os.getenv('VERSION','1.21.10')
-if role=='pillars' and not (root/'world/level.dat').exists():
- archive=pathlib.Path('/assets/pillars.zip')
- if not archive.exists():raise RuntimeError('Pillars map missing')
- world=root/'world';world.mkdir(exist_ok=True)
- with zipfile.ZipFile(archive) as z:
-  names=z.namelist(); levels=[n for n in names if n.endswith('level.dat')]
-  if len(levels)!=1:raise RuntimeError('Map must contain exactly one level.dat')
-  prefix=levels[0][:-len('level.dat')]
-  for name in names:
-   if not name.startswith(prefix):continue
-   rel=pathlib.PurePosixPath(name[len(prefix):])
-   if rel.is_absolute() or '..' in rel.parts:raise RuntimeError('Unsafe archive path')
-   if not rel.parts or rel.parts[0] in ('playerdata','stats','advancements') or rel.name in ('session.lock','level.dat_old'):continue
-   dest=world.joinpath(*rel.parts)
-   if name.endswith('/'):dest.mkdir(parents=True,exist_ok=True)
-   else:dest.parent.mkdir(parents=True,exist_ok=True);dest.write_bytes(z.read(name))
-(root/'plugins').mkdir(exist_ok=True);shutil.copy('/shared/backend.jar',root/'plugins/NetworkBackend.jar')
-if role=='survival':
- shutil.copy('/assets/Chunky.jar',root/'plugins/Chunky.jar')
- chunky=root/'plugins/Chunky';chunky.mkdir(exist_ok=True)
- if not (chunky/'config.yml').exists():(chunky/'config.yml').write_text('version: 2\nlanguage: ru\ncontinue-on-restart: false\nforce-load-existing-chunks: false\nsilent: false\nupdate-interval: 60\n')
-if role=='lobby':
- shutil.copy('/assets/AuthMe.jar',root/'plugins/AuthMe.jar')
- config=root/'plugins/AuthMe/config.yml';config.parent.mkdir(exist_ok=True)
- if not config.exists():config.write_text('settings:\n    registration:\n        dialog:\n            preJoin:\n                enable: false\n            postJoin:\n                enable: false\n')
- else:
-  text=config.read_text()
-  text=re.sub(r'(preJoin:\s*\n(?:[ \t]*#[^\n]*\n)*[ \t]*enable:) true',r'\1 false',text)
-  text=re.sub(r'(postJoin:\s*\n(?:[ \t]*#[^\n]*\n)*[ \t]*enable:) true',r'\1 false',text)
-  config.write_text(text)
-seed=''
-if role=='survival':
- from season import prepare_season
- seed=prepare_season(root)
+if (root/'.wipe-in-progress').exists():raise RuntimeError('Interrupted wipe; restore manually')
+role=os.getenv('ROLE','survival');mc='26.3';marker=root/'kiwy-runtime.json'
+if (root/'world/level.dat').exists() and (not marker.exists() or json.loads(marker.read_text()).get('minecraft')!=mc):raise RuntimeError('Data folder belongs to another Minecraft version; use a fresh Fabric 26.3 data directory')
+if not marker.exists():marker.write_text(json.dumps({'minecraft':mc,'loader':'fabric'}))
+from season import prepare_season
+prepare_season(root)
+lock=json.loads(pathlib.Path('/assets/fabric-26.3/survival-mods.lock.json').read_text());mods=root/'mods';mods.mkdir(exist_ok=True)
+expected={f['filename'] for f in lock['files'] if 'server' in f['sides']}|{'kiwy-fabric.jar'}
+managed=mods/'.kiwy-managed.json'
+for old in json.loads(managed.read_text()) if managed.exists() else []:
+ if old not in expected:(mods/old).unlink(missing_ok=True)
+for f in lock['files']:
+ if 'server' not in f['sides']:continue
+ source=pathlib.Path('/assets/fabric-26.3')/f['filename']
+ if hashlib.sha512(source.read_bytes()).hexdigest()!=f['sha512']:raise RuntimeError('Checksum mismatch: '+f['filename'])
+ shutil.copyfile(source,mods/f['filename'])
+shutil.copyfile('/shared/kiwy-fabric.jar',mods/'kiwy-fabric.jar');managed.write_text(json.dumps(sorted(expected)))
+config=root/'config';config.mkdir(exist_ok=True)
 secret=pathlib.Path('/secrets/forwarding.secret').read_text().strip()
-(root/'config').mkdir(exist_ok=True)
-(root/'config/paper-global.yml').write_text('''_version: 31
-proxies:
-  velocity:
-    enabled: true
-    online-mode: true
-    secret: "'''+secret+'''"
-chunk-system:
-  io-threads: 1
-  worker-threads: 2
-block-updates:
-  disable-noteblock-updates: false
-''')
-(root/'config/paper-world-defaults.yml').write_text('''_version: 31
-misc:
-  update-pathfinding-on-block-update: true
-unsupported-settings:
-  fix-invulnerable-end-crystal-exploit: false
-''')
-(root/'spigot.yml').write_text('''settings:
-  bungeecord: false
-world-settings:
-  default:
-    view-distance: default
-    simulation-distance: default
-    mob-spawn-range: 4
-''')
-bukkit='settings:\n  allow-end: '+('true' if role=='survival' else 'false')+'\n'
-if role=='lobby':bukkit+='worlds:\n  world:\n    generator: NetworkBackend\n'
-(root/'bukkit.yml').write_text(bukkit)
-(root/'server.properties').write_text('''server-port=25565
-online-mode=false
-enforce-secure-profile=false
-level-name=world
-level-seed='''+seed+'''
-spawn-protection=0
-enable-command-block=true
-allow-flight=true
-max-players='''+os.getenv('MAX_PLAYERS','30')+'''
-view-distance='''+('6' if role=='survival' else '4')+'''
-simulation-distance=4
-gamemode='''+('survival' if role=='survival' else 'adventure')+'''
-difficulty=normal
-enable-rcon=true
-rcon.port=25575
-rcon.password='''+pathlib.Path('/secrets/api-token').read_text().strip()+'''
-motd=KiwyClub - '''+role+'''
-max-tick-time=120000
-sync-chunk-writes=true
-''')
-(root/'eula.txt').write_text('eula=true\n')
-os.execvp('java',['java','-Xms256M','-Xmx'+os.getenv('MEMORY','2G'),'-jar','/assets/paper-'+version+'.jar','--nogui'])
+(config/'FabricProxy-Lite.toml').write_text('hackOnlineMode = true\nhackEarlySend = true\nhackMessageChain = true\nsecret = '+json.dumps(secret)+'\n')
+# Remove configuration files from gameplay mods no longer used by this server.
+(config/'serilum/doubledoors.json').unlink(missing_ok=True)
+(config/'alternate-current.conf').unlink(missing_ok=True)
+for stale in ('terralith.json','tectonic.json','lithostitched.json','vmp.properties','ferritecore.mixin.properties','lithium.properties'):
+ (config/stale).unlink(missing_ok=True)
+for stale_dir in ('servercore','serilum','spark'):
+ shutil.rmtree(config/stale_dir,ignore_errors=True)
+(config/'enchantmentsunbound.json').unlink(missing_ok=True)
+voice=config/'voicechat';voice.mkdir(exist_ok=True)
+sys.path.insert(0,'/assets');from voice_ports import allocate
+port=allocate();(voice/'voicechat-server.properties').write_text('port='+str(port)+'\nbind_address=0.0.0.0\nvoice_host=\nmax_voice_distance=128.0\nallow_pings=true\n')
+# Remove stale config files from previously installed performance/gameplay mods.
+(config/'c2me.toml').unlink(missing_ok=True)
+shutil.rmtree(config/'chunky',ignore_errors=True)
+season=json.loads((root/'season.json').read_text())
+properties={'server-port':'25565','online-mode':'false','enforce-secure-profile':'false','level-name':'world','level-seed':str(season['seed']),'level-type':'minecraft:normal','allow-nether':'true','white-list':'false','enforce-whitelist':'false','spawn-protection':'0','allow-flight':'true','max-players':os.getenv('MAX_PLAYERS','64'),'max-world-size':'29999984','view-distance':'32' if role=='survival' else '3','simulation-distance':'10' if role=='survival' else '3','gamemode':'survival','difficulty':'normal','hardcore':'false','pvp':'true','force-gamemode':'false','generate-structures':'true','initial-enabled-packs':'vanilla,fabric-convention-tags-v2','initial-disabled-packs':'','rate-limit':'0','player-idle-timeout':'0','enable-rcon':'true','rcon.port':'25575','rcon.password':pathlib.Path('/secrets/api-token').read_text().strip(),'motd':'KiwyClub - '+role,'max-tick-time':'60000','sync-chunk-writes':'true','enable-command-block':'false','pause-when-empty-seconds':'-1','entity-broadcast-range-percentage':'100'}
+if role=='pvp':properties.update({'level-type':'minecraft:flat','generator-settings':json.dumps({'biome':'minecraft:plains','layers':[],'structure_overrides':[]},separators=(',',':'))})
+(root/'server.properties').write_text('\n'.join(k+'='+v for k,v in properties.items())+'\n');(root/'eula.txt').write_text('eula=true\n')
+os.execvp('java',['java','-XX:ActiveProcessorCount='+os.getenv('JAVA_PROCESSORS','3'),'-Xms256M','-Xmx'+os.getenv('MEMORY','4G'),'-jar','/assets/fabric-server-26.3.jar','nogui'])
