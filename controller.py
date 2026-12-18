@@ -1,4 +1,4 @@
-import datetime as dt, json, os, secrets, threading, time, urllib.request, urllib.parse, uuid, logging, socket, struct
+import datetime as dt, json, os, secrets, shutil, threading, time, urllib.request, urllib.parse, uuid, logging, socket, struct
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from concurrent.futures import ThreadPoolExecutor
@@ -17,7 +17,20 @@ NETWORK='mcservers_internal'; PREFIX='mcservers-'; MAX=int(os.getenv('MAX_ARENAS
 ARENAS={f'pillars_{i}':{'state':'STOPPED','generation':None,'players':[], 'reservations':{},'visited':False} for i in range(1,MAX+1)}
 LEGACY_SPARE='pillars_ready'
 PUBLIC_ARENAS=tuple(ARENAS)
-DATA_HOST=os.getenv('DATA_HOST_DIR','')
+
+def host_path(p,what):
+ # Docker Engine API принимает только абсолютные пути. Compose резолвит относительные сам,
+ # контроллер — нет, поэтому относительный путь обязан быть отбракован на старте.
+ p=str(p or '').strip()
+ if not p:return ''
+ if not p.startswith('/'):
+  raise RuntimeError(f'{what}="{p}" — относительный путь. Требуется абсолютный на хосте. '
+   f'Задай DATA_ROOT/SOURCE_ROOT абсолютным в start.sh или settings.env.')
+ return p.rstrip('/')
+
+DATA_HOST=host_path(os.getenv('DATA_HOST_DIR',''),'DATA_HOST_DIR')
+ASSETS_HOST=host_path(os.getenv('ASSETS_HOST_DIR','') or (DATA_HOST+'/assets' if DATA_HOST else ''),'ASSETS_HOST_DIR')
+if DATA_HOST and not ASSETS_HOST:raise RuntimeError('ASSETS_HOST_DIR не выводится — задай его явно')
 TZ=ZoneInfo('Europe/Moscow'); shutting_down=False
 
 def voice_port(instance):
@@ -106,8 +119,9 @@ def remove_empty(name,arena=None):
 def spawn(name,reset=False):
  if shutting_down:return
  a=ARENAS[name]
+ generation=uuid.uuid4().hex
+ volname=None
  try:
-  generation=uuid.uuid4().hex
   with LOCK:
    if not reset and not resources(): raise RuntimeError('Недостаточно доступного бюджета памяти для новой арены.')
   if reset:
@@ -119,13 +133,13 @@ def spawn(name,reset=False):
   volname=PREFIX+name+'-'+generation
   opts={}
   if DATA_HOST:
-   (Path('/arena-data')/volname).mkdir(parents=True,exist_ok=False)
+   (Path('/arena-data')/volname).mkdir(parents=True,exist_ok=True)
    opts={'type':'none','o':'bind','device':DATA_HOST+'/arenas/'+volname}
   CLIENT.volumes.create(volname,driver='local',driver_opts=opts,labels={'mcservers.arena':name,'mcservers.managed':'true'})
   env={'ROLE':'pillars','VERSION':'1.21.10','MEMORY':os.getenv('ARENA_HEAP','2G'),
    'MAX_PLAYERS':'16','GENERATION':generation,'NETWORK_REVISION':os.getenv('NETWORK_REVISION','initial'),'ALLOW_TEST_MAP':os.getenv('ALLOW_TEST_MAP','false')}
   mounts=[Mount('/data',volname,type='volume'),data_mount('/secrets','secrets',True),
-   data_mount('/shared','plugins',True),Mount('/assets',os.environ['ASSETS_HOST_DIR'],type='bind',read_only=True)]
+   data_mount('/shared','plugins',True),Mount('/assets',ASSETS_HOST,type='bind',read_only=True)]
   if shutting_down:raise RuntimeError('Контроллер завершает работу')
   c=CLIENT.containers.create('minecraft-pillars:local',name=PREFIX+name,environment=env,mounts=mounts,
     network=NETWORK,mem_limit=int(float(os.getenv('ARENA_LIMIT_GIB','3'))*1024**3),
@@ -139,6 +153,10 @@ def spawn(name,reset=False):
    a.update(state='STARTING',origin=name,generation=generation,players=[],visited=False,reservations={},error=None,started_at=time.time(),ready_at=None);persist()
   logging.info('Created %s generation=%s',name,generation)
  except Exception as e:
+  if volname:
+   try:CLIENT.volumes.remove(volname)
+   except Exception:logging.warning('Rollback volume %s failed',volname)
+   if DATA_HOST:shutil.rmtree(Path('/arena-data')/volname,ignore_errors=True)
   with LOCK:a.update(state='FAILED',error=str(e),failed_at=time.time());persist()
   logging.exception('Arena operation failed for %s',name)
 
@@ -165,6 +183,42 @@ def select(target,player,now=None):
 def data_mount(target,name,read_only=False):
  return Mount(target,DATA_HOST+'/'+name,type='bind',read_only=read_only) if DATA_HOST else Mount(target,'mcservers_'+name,type='volume',read_only=read_only)
 
+def drop_arena(name):
+ """Сносит контейнер арены, её том и каталог данных. Идемпотентна."""
+ vol=None
+ try:
+  c=CLIENT.containers.get(PREFIX+name)
+  vol=c.labels.get('mcservers.volume')
+  c.remove(force=True)
+ except docker.errors.NotFound:pass
+ except Exception:logging.exception('Could not remove container %s',PREFIX+name)
+ if vol:
+  try:CLIENT.volumes.get(vol).remove()
+  except Exception:logging.warning('Volume %s already gone',vol)
+  if DATA_HOST:shutil.rmtree(Path('/arena-data')/vol,ignore_errors=True)
+ return vol
+
+def preflight():
+ """Проверяет сеть и сносит арены, которые невозможно запустить (мёртвая сеть и т.п.)."""
+ try:CLIENT.networks.get(NETWORK)
+ except docker.errors.APIError as e:
+  if 'not found' not in str(e):raise
+  logging.warning('Network %s missing, recreating',NETWORK)
+  CLIENT.networks.create(NETWORK,driver='bridge',labels={'mcservers.managed':'true'})
+ if os.getenv('STARTUP_SWEEP','true').lower()!='true':return
+ for c in CLIENT.containers.list(all=True,filters={'label':'mcservers.arena'}):
+  name=c.labels.get('mcservers.arena')
+  try:
+   if c.status!='running':c.start()
+  except docker.errors.APIError as e:
+   if 'not found' in str(e) and 'network' in str(e):
+    logging.warning('Dropping stale arena %s: %s',c.name,e)
+    drop_arena(name)
+    with LOCK:
+     if name in ARENAS:ARENAS[name].update(state='STOPPED',generation=None,error=None)
+    persist()
+   else:logging.error('Arena %s start failed: %s',c.name,e)
+
 def cleanup_legacy_reserve(container):
  try:
   arena={'generation':container.labels.get('mcservers.generation'),
@@ -175,7 +229,14 @@ def cleanup_legacy_reserve(container):
 def retry_arena(name):
  try:
   container=CLIENT.containers.get(PREFIX+name)
-  if container.status!='running':container.start()
+  if container.status!='running':
+   try:container.start()
+   except docker.errors.APIError as e:
+    if 'not found' in str(e) and 'network' in str(e):
+     logging.warning('Stale arena %s (dead network), recreating',name)
+     drop_arena(name)
+     WORKER.submit(spawn,name);return
+    raise
   with LOCK:
    ARENAS[name].update(state='STARTING',started_at=time.time(),last_seen=None,error=None)
  except docker.errors.NotFound:spawn(name)
@@ -354,6 +415,6 @@ def terminate(signum,frame):
 if __name__=='__main__':
  import signal
  signal.signal(signal.SIGTERM,terminate);signal.signal(signal.SIGINT,terminate)
- recover();maintenance_state.update(load_schedule())
+ preflight();recover();maintenance_state.update(load_schedule())
  threading.Thread(target=loop,daemon=True).start()
  ThreadingHTTPServer(('0.0.0.0',8080),Handler).serve_forever()
